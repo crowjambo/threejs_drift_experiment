@@ -54,7 +54,7 @@ function report(label) {
 function contact() {
   assert.ok(wheels.every((i) => car.wheelIsInContact(i)))
 }
-assert.equal(world.colliders.len(), 23)
+assert.equal(world.colliders.len(), 29)
 run(1, '')
 contact()
 assert.ok(Math.abs(velocity()) < 0.01)
@@ -163,6 +163,37 @@ launch(4.7, -67, 9.7)
 run(9, 'W', contact)
 report('Both rail deck joints')
 assert.ok(along() > 85 && pos().y > 9)
+launch(-165, -106, 7.5, axis + Math.PI / 2)
+run(5.5, 'W', contact)
+assert.ok(station() < -220)
+report('A19 west exit')
+launch(0.72, -36, 10.37, axis + Math.PI)
+run(4.1, 'W', contact)
+assert.ok(along() < -72)
+report('Route 106 fork')
+// The staggered bays share one raised crossing.
+launch(-88, -162.4, 3.85, axis - Math.PI / 2)
+run(4.4, 'W', contact)
+report('Baltoji Voke crossing')
+assert.ok(station() > -59)
+launch(-283, -157.4, 4.1, axis + Math.PI / 2)
+run(3.55, 'W', contact)
+report('Roundabout entrance')
+assert.ok(station() < -306)
+// Traverse both checker bands and the junction under power.
+launch(15, -161.6, 2.77, axis - Math.PI / 2)
+run(5.2, 'W', contact)
+report('Kirtimu table')
+assert.ok(station() > 71)
+for (const [s, d] of [
+  [-63.7, 85],
+  [61.5, 85],
+]) {
+  launch(s, d, 3.54, axis + Math.PI)
+  run(4.3, 'W', contact)
+  assert.ok(along() < 50)
+  report('Divider approach')
+}
 function switchTest(angle, rate) {
   reset()
   run(0.8, '')
@@ -179,8 +210,30 @@ function switchTest(angle, rate) {
 }
 const [left, right] = switchTest(32, 320)
 assert.ok(left > 20 && right < -20)
+assert.equal(sim.tune.fade, 45)
+// At 45% the normal angle can exceed a 10° slide floor. Isolate that floor with full taper.
+sim.tune.fade = 100
 const [limited] = switchTest(10, 320)
 assert.ok(Math.abs(limited - 10) < 0.01)
+sim.tune.fade = 45
 const [, slow] = switchTest(32, 60)
 assert.ok(slow > 0)
+function slideTime(grip) {
+  launch(4.7, -67, 9.7, axis + Math.PI / 2)
+  sim.tune.sidewaysGrip = grip
+  const speed = 14 / Math.sqrt(113)
+  body.setLinvel({ x: 7 * speed, y: 0, z: -8 * speed }, true)
+  const released = new Set()
+  for (let frame = 1; frame <= 4 / dt; frame++) {
+    step(released)
+    contact()
+    const { x, z } = body.linvel()
+    if (Math.hypot(x, z) < 1) return frame * dt
+  }
+  assert.fail('Sideways launch did not settle within four seconds')
+}
+const baseline = slideTime(100)
+assert.ok(baseline > 1.4 && baseline < 1.65)
+assert.ok(slideTime(50) > baseline * 1.7)
+assert.ok(slideTime(140) < baseline * 0.8)
 console.log('Passed')

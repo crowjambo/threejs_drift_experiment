@@ -1,7 +1,7 @@
 import { chromium } from 'playwright'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
-const run = JSON.parse(readFileSync('artifacts/evidence.json'))
+const run = { runId: process.env.RUN_ID || 'browser' }
 const dir = 'artifacts/' + run.runId
 mkdirSync(dir, { recursive: true })
 const browser = await chromium.launch({
@@ -67,6 +67,11 @@ try {
   assert.ok(spawn.contacts.every(Boolean))
   assert.equal(await page.getByRole('button', { name: 'Restart' }).count(), 1)
   await page.keyboard.press('t')
+  assert.equal(await page.inputValue('#fade'), '45')
+  const sidewaysGrip = page.getByRole('slider', { name: 'Sideways grip' })
+  assert.equal(await sidewaysGrip.inputValue(), '100')
+  await sidewaysGrip.press('ArrowRight')
+  assert.equal(await sidewaysGrip.getAttribute('aria-valuetext'), '105%')
   await page.locator('#slideLock').focus()
   await page.keyboard.press('ArrowRight')
   assert.equal(await page.inputValue('#slideLock'), '33')
@@ -76,8 +81,11 @@ try {
   await button.waitFor()
   await page.keyboard.press('t')
   assert.equal(await page.inputValue('#slideLock'), '33')
+  assert.equal(await sidewaysGrip.inputValue(), '105')
   await page.getByText('Restore defaults').click()
+  assert.equal(await sidewaysGrip.inputValue(), '100')
   assert.equal(await page.inputValue('#slideLock'), '32')
+  assert.equal(await page.inputValue('#fade'), '45')
   await capture('tuning')
   await page.keyboard.press('Escape')
   await page.keyboard.down('w')

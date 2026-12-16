@@ -1,6 +1,6 @@
-# Vaidotai • BMW E46
+# Vaidotai • BMW E46 v1.1.0
 
-**Play in the browser:** https://crowjambo.github.io/threejs_drift_experiment/ (the first load downloads about 75 MB). Every push to `main` rebuilds the site with `.github/workflows/pages.yml`.
+**Play in the browser:** https://crowjambo.github.io/threejs_drift_experiment/ (the first load downloads about 85 MB). Every push to `main` rebuilds the site with `.github/workflows/pages.yml`.
 
 To run it locally, use `npm ci`, `npm run build` and then the steps below.
 
@@ -19,13 +19,14 @@ To start a slide, build speed with W, turn and briefly hold Space. Release Space
 
 ## Live tuning
 
-Press T or click Live tuning. Changes apply while driving and save in the browser for this local address. Restart resets the car and keeps your settings. Restore defaults resets the nine sliders.
+Press T or click Live tuning. Changes apply while driving and save in the browser for this local address. Restart resets the car and keeps your settings. Restore defaults resets all ten sliders.
 
 - The readout shows ground speed and steering angle against available angle. L and R show steering direction.
 - Slide steering angle sets a minimum available range while Space is down. It also kicks in progressively between 5° and 17° of sideways slip. Set it to zero to keep the normal speed limit on steering angle.
 - Countersteer speed controls how quickly you can reverse steering or steer against a slide. Try 400°/s if the default 320°/s feels slow. You still have to press the opposite key.
-- Steering speed and return to centre control turn-in and release. Normal steering angle sets low-speed travel. Reduce speed sensitivity for more steering range at highway speeds.
+- Steering speed and return to centre control turn-in and release. Normal steering angle sets low-speed travel. Speed sensitivity defaults to 45%. Reduce it for more steering range at highway speeds.
 - Engine power scales forward drive force. Front and rear grip adjust tyre traction independently.
+- Sideways grip controls how quickly the tyres slow a sideways slide. Raise it above 100% for shorter slides or lower it for longer ones. The range is 50% to 140%. At 100% the car handles as before.
 
 ## How it drives
 
@@ -33,8 +34,8 @@ This build uses [Rapier for JavaScript](https://rapier.rs/docs/user_guides/javas
 
 The 1,505 kg mass, 2.725 m wheelbase, five automatic gears and tyre response are simulation settings. The first two shifts occur near 52 and 99 km/h. Only A and D set steering direction. Maximum steering angle decreases with speed. Tight first-gear launches still produce extra rear wheelspin. The reference video guided tuning. These settings are estimates.
 
-The dedicated road collision model includes the two separate levels at each crossing. The browser build adds simple collision shapes for 10,431 trunks, plus roadside poles and railway masts. Small accessories and shrubs remain visual details. This is a silent single-car drive.
+Kirtimų g. includes two staggered Baltoji Vokė bus bays, a raised crossing and the 106 roundabout. Take the village exit for the Krantinės shelter. The dedicated road collision model includes the two separate levels at each crossing. The browser build adds simple collision shapes for 10,277 trunks, plus roadside poles and railway masts. Small accessories and shrubs remain visual details. This is a silent single-car drive.
 
 ## Credits
 
-The car is converted from the supplied low-poly-car-bmw-e46-1998.zip. The road comes from the accompanying Vaidotai Blender project. Road and track geometry includes [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Elevation comes from [ID Vilnius DTM 2022](https://opencity.idvilnius.lt/server/rest/services/Hosted/DTM_2022_WGS/ImageServer). Surface textures come from [Poly Haven](https://polyhaven.com/license). Confirm the car and municipal data reuse terms before distributing the project. The licences for Three.js and Rapier are in the licenses folder.
+The Cyber v3 car is based on the supplied BMW E46 model. The road comes from the accompanying Vaidotai Blender project. Road and track geometry includes [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Elevation comes from [ID Vilnius DTM 2022](https://opencity.idvilnius.lt/server/rest/services/Hosted/DTM_2022_WGS/ImageServer). Surface textures come from [Poly Haven](https://polyhaven.com/license). Confirm the car and municipal data reuse terms before distributing the project. The licences for Three.js and Rapier are in the licenses folder.

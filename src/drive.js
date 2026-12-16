@@ -34,8 +34,8 @@ export function createDrive(map) {
     )
     const c = world.createCollider(desc.setFriction(0.53))
     c.userData = o.name
-    if (/Earthworks|Sand|Rail.formation/i.test(o.name)) soft.add(c.handle)
-    if (/Deck|Pave|Sand|Rail.formation|Earthworks|Painted/i.test(o.name))
+    if (/Earthworks|Grass|Sand|Rail.formation/i.test(o.name)) soft.add(c.handle)
+    if (/Deck|Pave|Sand|Rail.formation|Earthworks|Grass/i.test(o.name))
       roads.add(c.handle)
   })
   for (const side of [-1, 1]) {
@@ -269,7 +269,9 @@ export function createDrive(map) {
           : 1 - (0.28 + 0.27 * saturate(1 - Math.abs(slide) / 2)) * wheelspin)
       const saturation = Math.tanh(angle * (front ? 10 : 11.5))
       const sliding = saturate((Math.abs(angle) - 0.11) / 0.34)
-      const forceY = -capacity * tireGrip * saturation * (1 - 0.18 * sliding)
+      const slideGrip = 1 + (tune.sidewaysGrip / 100 - 1) * sliding
+      const forceY =
+        -capacity * tireGrip * saturation * (1 - 0.18 * sliding) * slideGrip
       body.applyImpulseAtPoint(
         lateral.copy(side).multiplyScalar(forceY * dt),
         p,

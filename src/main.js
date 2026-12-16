@@ -1,16 +1,18 @@
+import { version } from '../package.json'
 import { mountTuning } from './tuning.js'
 import R from '@dimforge/rapier3d-compat'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { createDrive, dt } from './drive.js'
 import { createView } from './view.js'
 
+document.title += ' · v' + version
 const button = document.querySelector('#restart')
 const message = document.querySelector('output')
 async function start() {
   const loader = new GLTFLoader()
   const [map, collision, bmw, roadside] = await Promise.all(
-    ['Vaidotai', 'Collision', 'BMW', 'Roadside']
-      .map((name) => loader.loadAsync('./' + name + '.glb'))
+    ['Vaidotai', 'Collision', 'E46-Cyber-v3', 'Roadside']
+      .map((name) => loader.loadAsync('./' + name + '.glb?v=' + version))
       .concat(R.init()),
   )
   collision.scene.add(roadside.scene)
@@ -91,9 +93,9 @@ async function start() {
       slip: [...sim.slip],
       camera: view.camera.position.toArray(),
       effects: view.tyres.stats(),
-      wheels: view.wheels.map((w) => [
+      wheels: view.wheels.map((w, i) => [
         w.position.y,
-        w.rotation.x,
+        Math.sign(w.position.x) * view.alloys[i].rotation.x,
         w.rotation.y,
       ]),
       contacts: [0, 1, 2, 3].map((i) => sim.car.wheelIsInContact(i)),

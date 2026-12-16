@@ -4,8 +4,9 @@ const controls = [
   ['rate', 'Steering speed', 35, 360, 5, 120, '°/s'],
   ['returnRate', 'Return to centre', 30, 420, 5, 150, '°/s'],
   ['lock', 'Normal steering angle', 15, 45, 1, 34, '°'],
-  ['fade', 'Speed sensitivity', 0, 100, 1, 100, '%'],
+  ['fade', 'Speed sensitivity', 0, 100, 1, 45, '%'],
   ['power', 'Engine power', 25, 250, 5, 100, '%'],
+  ['sidewaysGrip', 'Sideways grip', 50, 140, 5, 100, '%'],
   ['frontGrip', 'Front grip', 50, 150, 5, 100, '%'],
   ['rearGrip', 'Rear grip', 50, 150, 5, 100, '%'],
 ]
@@ -19,10 +20,14 @@ export function mountTuning(sim) {
   const panel = document.querySelector('#tuning')
   const rows = panel.querySelector('section')
   const meter = panel.querySelector('strong')
-  const storageKey = 'vaidotai.tune.v1'
+  const storageKey = 'vaidotai.tune.v2'
   let saved
   try {
     saved = JSON.parse(localStorage.getItem(storageKey))
+    if (!saved) {
+      saved = JSON.parse(localStorage.getItem('vaidotai.tune.v1'))
+      if (saved?.fade === 100) delete saved.fade
+    }
   } catch {}
   const inputs = []
   function save() {

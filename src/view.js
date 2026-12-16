@@ -3,7 +3,7 @@ import { splitLongMeshes } from './tiles.js'
 import * as T from 'three'
 import R from '@dimforge/rapier3d-compat'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { ride, mount } from './drive.js'
+import { ride, mount, radius } from './drive.js'
 
 function atmosphere(scene, renderer) {
   scene.fog = new T.FogExp2(0xd0e0e9, 0.0038)
@@ -121,6 +121,10 @@ export function createView(map, bmw, sim) {
   scene.add(root)
   bmw.position.y = -ride
   const wheels = ['FL', 'FR', 'RL', 'RR'].map((n) => bmw.getObjectByName(n))
+  const alloys = wheels.map((wheel) =>
+    wheel.getObjectByName('Alloy_' + wheel.name),
+  )
+  const wheelOffsets = wheels.map((wheel) => wheel.position.y - radius)
   const glass = bmw.getObjectByName('Glass').material
   glass.roughness = 0.12
   glass.envMapIntensity = 1.45
@@ -205,8 +209,10 @@ export function createView(map, bmw, sim) {
       ground = 0
     wheels.forEach((wheel, i) => {
       const l = car.wheelSuspensionLength(i)
-      wheel.position.y = ride + mount - l
-      wheel.rotation.set(sim.rotation[i], car.wheelSteering(i), 0, 'YXZ')
+      wheel.position.y = ride + mount - l + wheelOffsets[i]
+      wheel.rotation.y = car.wheelSteering(i)
+      // Spin below the fixed camber joint. The left axles point along -X.
+      alloys[i].rotation.x = Math.sign(wheel.position.x) * sim.rotation[i]
       compression += l / 4
       if (car.wheelIsInContact(i)) ground++
     })
@@ -267,5 +273,5 @@ export function createView(map, bmw, sim) {
     tyres.draw(camera)
     renderer.render(scene, camera)
   }
-  return { draw, renderer, wheels, tyres, camera }
+  return { draw, renderer, wheels, alloys, tyres, camera }
 }
