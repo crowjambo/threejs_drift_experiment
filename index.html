@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vaidotai • BMW E46</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #16222b;
+        color: white;
+        font: 500 14px system-ui;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100dvh;
+      }
+      #restart {
+        position: absolute;
+        top: 20px;
+        right: 22px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font: inherit;
+        letter-spacing: 0.015em;
+        color: #fff;
+        border: 1px solid #ffffff47;
+        background: #10181fc9;
+        border-radius: 22px;
+        padding: 10px 17px;
+        cursor: pointer;
+        box-shadow: 0 2px 8px #1112;
+      }
+      #restart:hover {
+        background: #121c26;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      #restart[hidden],
+      [hidden] {
+        display: none;
+      }
+      output {
+        position: absolute;
+        inset: 50% auto auto 50%;
+        transform: translate(-50%, -50%);
+        white-space: nowrap;
+      }
+      #tuning {
+        position: absolute;
+        top: 16px;
+        left: 16px;
+        z-index: 2;
+        font: 500 13px system-ui;
+        font-variant-numeric: tabular-nums;
+        background: #101820dc;
+        border: 1px solid #ffffff42;
+        border-radius: 12px;
+        box-shadow: 0 6px 24px #08142224;
+        backdrop-filter: blur(14px);
+      }
+      #tuning[open] {
+        width: min(286px, calc(100vw - 32px));
+        background: #0e171ff5;
+      }
+      summary {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px;
+        cursor: pointer;
+        list-style: none;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::before {
+        content: '+';
+        color: #86e1de;
+        font-size: 18px;
+        line-height: 1;
+      }
+      details[open] summary::before {
+        content: '−';
+      }
+      kbd {
+        margin-left: auto;
+        border: 1px solid #ffffff40;
+        border-radius: 4px;
+        padding: 1px 5px;
+        color: #c5d5de;
+      }
+      #tuning article {
+        max-height: calc(100dvh - 82px);
+        overflow: auto;
+        padding: 0 16px 14px;
+      }
+      #tuning strong {
+        display: block;
+        color: #89e1db;
+        font-size: 16px;
+        white-space: pre;
+      }
+      #tuning p {
+        font-size: 12px;
+        line-height: 1.4;
+        margin: 5px 0 12px;
+        color: #c1ced7;
+      }
+      #tuning label {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        cursor: pointer;
+      }
+      #tuning span {
+        color: #92e7df;
+      }
+      #tuning input {
+        width: 100%;
+        margin: 1px 0 6px;
+        grid-column: 1/-1;
+        accent-color: #70d9d4;
+        height: 19px;
+        cursor: ew-resize;
+      }
+      #tuning label:nth-child(3),
+      #tuning label:nth-child(7) {
+        border-top: 1px solid #ffffff25;
+        padding-top: 10px;
+        margin-top: 3px;
+      }
+      #tuning button {
+        color: #e4edf4;
+        background: #ffffff0b;
+        border: 1px solid #ffffff35;
+        padding: 8px;
+        width: 100%;
+        border-radius: 6px;
+        cursor: pointer;
+        font: inherit;
+      }
+      #tuning button:hover,
+      summary:hover {
+        background: #ffffff16;
+      }
+    </style>
+  </head>
+  <body>
+    <output>Loading Vaidotai…</output>
+    <button id="restart" type="button" hidden>
+      <svg
+        width="17"
+        height="17"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 11a9 9 0 1 1 2 7M3 4v7h7" /></svg
+      >Restart
+    </button>
+    <details id="tuning" hidden>
+      <summary>Live tuning <kbd>T</kbd></summary>
+      <article>
+        <strong></strong>
+        <p>
+          Steering / available angle<br />Space or a slide unlocks extra angle.
+          Use A or D to countersteer.
+        </p>
+        <section></section>
+        <button type="button">Restore defaults</button>
+      </article>
+    </details>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
