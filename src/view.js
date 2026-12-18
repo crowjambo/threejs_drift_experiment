@@ -1,3 +1,8 @@
+import { storm } from './storm.js'
+import { wheelFinish } from './wheelFinish.js'
+import { styleKuken } from './kuken.js'
+import { woodland } from './woodland.js'
+import { nightRoad } from './night.js'
 import { createTyres } from './tyres.js'
 import { splitLongMeshes } from './tiles.js'
 import * as T from 'three'
@@ -6,7 +11,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { ride, mount, radius } from './drive.js'
 
 function atmosphere(scene, renderer) {
-  scene.fog = new T.FogExp2(0xd0e0e9, 0.0038)
+  scene.fog = new T.FogExp2(0x293856, 0.0065)
   const sky = new T.Mesh(
     new T.SphereGeometry(640, 36, 22),
     new T.ShaderMaterial({
@@ -19,15 +24,29 @@ function atmosphere(scene, renderer) {
  float noise(vec2 p){vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
  void main(){
- vec3 n=normalize(dir);float h=max(0.,n.y);
- vec3 c=mix(vec3(.81,1.06,1.37),vec3(.05,.202,.55),pow(clamp(h*2.15,0.,1.),.49));
- vec2 uv=n.xz/max(h,.025)*vec2(1.45,1.58);
- float f=.52*noise(uv)+.27*noise(uv*2.35)+.14*noise(uv*5.2)+.07*noise(uv*13.);
- c=mix(c,vec3(1.8,1.85,1.88),.62*smoothstep(.57,.82,f)*smoothstep(.07,.3,h));
- float sun=max(0.,dot(n,normalize(vec3(46.,52.,13.))));
- c+=vec3(1.,.85,.61)*(.4*pow(sun,8.)+.7*pow(sun,100.)+9.*pow(sun,3400.));
- gl_FragColor=vec4(c,1.);
- #include <tonemapping_fragment>
+   vec3 n = normalize(dir);
+   float h = max(0., n.y);
+   // Compress the horizon projection to keep the distant clouds broad.
+   vec2 p = n.xz * 3.2 / (.38 + h);
+   vec2 warp = vec2(noise(p*.72), noise(p*.72+17.)) - .5;
+   p += .64*warp;
+   mat2 twist = mat2(.8,.6,-.6,.8);
+   float bank = .47*noise(p);
+   p = twist*p*2.15;
+   bank += .26*noise(p);
+   p = twist*p*2.14;
+   bank += .15*noise(p);
+   p = twist*p*2.19;
+   bank += .08*noise(p);
+   bank += .04*noise(p*vec2(1.7,3.8));
+   float breakLight = smoothstep(.29,.82,bank);
+   float rim = smoothstep(.6,.81,bank);
+   float uplight = .45+.55*max(0.,dot(n,normalize(vec3(.71,.2,-.68))));
+   vec3 skyBlue = mix(vec3(.004,.012,.05), vec3(.024,.068,.25), breakLight);
+   skyBlue += vec3(.036,.073,.15)*rim*uplight;
+   skyBlue *= 1.-.6*smoothstep(.22,.95,h);
+   vec3 horizon = mix(vec3(.021,.039,.096), vec3(.033,.077,.24), smoothstep(0.,.11,h));
+   gl_FragColor = vec4(mix(horizon,skyBlue,smoothstep(.025,.19,h)),1.);
  #include <colorspace_fragment>
  }`,
     }),
@@ -36,11 +55,11 @@ function atmosphere(scene, renderer) {
   const room = new RoomEnvironment()
   const pmrem = new T.PMREMGenerator(renderer)
   scene.environment = pmrem.fromScene(room, 0.05).texture
-  scene.environmentIntensity = 0.38
+  scene.environmentIntensity = 0.16
   room.dispose()
   pmrem.dispose()
-  scene.add(new T.HemisphereLight(0xbddcff, 0xe2caa0, 1.03))
-  const sun = new T.DirectionalLight(0xfff1de, 3.27)
+  scene.add(new T.HemisphereLight(0x7796ff, 0x564178, 1))
+  const sun = new T.DirectionalLight(0xa8ceff, 1.65)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   Object.assign(sun.shadow.camera, {
@@ -95,7 +114,7 @@ export function createView(map, bmw, sim) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 0.92
+  renderer.toneMappingExposure = 1
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(51, 1, 0.09, 820)
   function resize() {
@@ -150,19 +169,7 @@ export function createView(map, bmw, sim) {
         m.castShadow = false
       if (mat.map) mat.map.anisotropy = 4
       if (mat.name.includes('Woodland')) {
-        if (!plants.has(mat))
-          plants.set(
-            mat,
-            new T.MeshLambertMaterial({
-              map: mat.map,
-              vertexColors: true,
-              side: T.DoubleSide,
-              alphaTest: 0.43,
-              emissiveMap: mat.map,
-              emissive: 0x878787,
-              shadowSide: T.DoubleSide,
-            }),
-          )
+        if (!plants.has(mat)) plants.set(mat, woodland(mat))
         m.material = plants.get(mat)
         m.material.map.anisotropy = 1
       }
@@ -172,6 +179,8 @@ export function createView(map, bmw, sim) {
         mat.polygonOffsetUnits = -1
       }
     })
+  const illuminate = nightRoad(map)
+  const weather = storm(scene, map)
   const { body, car, world } = sim
   const capture = new T.WebGLCubeRenderTarget(128, { type: T.HalfFloatType })
   const probe = new T.CubeCamera(0.35, 600, capture)
@@ -187,6 +196,8 @@ export function createView(map, bmw, sim) {
     o.material.envMapIntensity = 0.79
   })
   glass.metalness = 0.45
+  styleKuken(bmw)
+  wheelFinish(bmw)
   const dir = new T.Vector3(),
     look = new T.Vector3(),
     camDir = new T.Vector3(),
@@ -196,6 +207,21 @@ export function createView(map, bmw, sim) {
   const ray = new R.Ray(origin, delta)
   const tyres = createTyres(scene, sim)
   const travel = new T.Vector3()
+  const canvas = renderer.domElement
+  let drag = null
+  let orbit = 0
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !e.isPrimary) return
+    canvas.setPointerCapture(e.pointerId)
+    drag = e.clientX
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    if (drag !== null && canvas.hasPointerCapture(e.pointerId))
+      orbit = ((e.clientX - drag) * 2 * Math.PI) / canvas.clientWidth
+  })
+  canvas.addEventListener('lostpointercapture', () => {
+    drag = null
+  })
   let distance = 6.7
   let cameraYaw = 0,
     height = 0
@@ -238,13 +264,16 @@ export function createView(map, bmw, sim) {
       wrap(target - cameraYaw) *
       (1 -
         Math.exp(-elapsed * (6.8 - 3.6 * Math.max(sim.slip[2], sim.slip[3]))))
-    camDir.set(0, 0, -1).applyAxisAngle(vertical, cameraYaw)
+    if (drag === null) orbit = T.MathUtils.damp(orbit, 0, 9, elapsed)
+    const framing = T.MathUtils.smoothstep(Math.abs(orbit), 0, 0.6)
+    camDir.set(0, 0, -1).applyAxisAngle(vertical, cameraYaw + orbit)
     const t = Math.min(1, magnitude / 31)
     const back = T.MathUtils.clamp(-speed / 5, 0, 1)
-    const length = 6.66 + 0.22 * t + back * 1.35
+    const length = 6.66 + 0.22 * t + back * 1.35 - framing * 1.25
     offset.copy(camDir).multiplyScalar(-length)
     const lift =
-      1.02 +
+      1.02 -
+      framing * 0.57 +
       0.14 * t +
       0.69 * back -
       T.MathUtils.clamp(pitch * 2.7, -0.22, 0.19)
@@ -266,9 +295,14 @@ export function createView(map, bmw, sim) {
     camera.position.copy(origin).addScaledVector(delta, distance)
     look.copy(pos).addScaledVector(camDir, 4.55).addScaledVector(dir, 0.72)
     look.y += 0.36 + T.MathUtils.clamp(pitch * 3, -0.17, 0.22)
+    look.lerp(pos, framing)
+    look.y += framing * 0.25
     camera.lookAt(look)
-    camera.fov = Math.max(49, Math.min(78, 61 / camera.aspect)) + 1.6 * t
+    camera.fov =
+      Math.max(49, Math.min(78, 61 / camera.aspect)) + 1.6 * t - framing * 10
     camera.updateProjectionMatrix()
+    illuminate(pos, dir)
+    weather(pos, dir, elapsed)
     lights(pos, camDir)
     tyres.draw(camera)
     renderer.render(scene, camera)

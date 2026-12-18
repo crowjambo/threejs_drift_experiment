@@ -1,3 +1,5 @@
+import { assistedTune } from './assistedTune.mjs'
+import { defaultTune } from './src/tuning.js'
 import R from '@dimforge/rapier3d-compat'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -14,6 +16,7 @@ const load = async (file) =>
 const map = await load('Collision')
 map.add(await load('Roadside'))
 const sim = createDrive(map)
+Object.assign(sim.tune, assistedTune)
 const { body, car, world, reset, step, velocity } = sim
 const wheels = [0, 1, 2, 3]
 const pos = () => body.translation()
@@ -236,4 +239,43 @@ const baseline = slideTime(100)
 assert.ok(baseline > 1.4 && baseline < 1.65)
 assert.ok(slideTime(50) > baseline * 1.7)
 assert.ok(slideTime(140) < baseline * 0.8)
+
+Object.assign(sim.tune, defaultTune())
+reset()
+run(1, '')
+const parked = pos()
+run(5, '', contact)
+assert.ok(Math.hypot(pos().x - parked.x, pos().z - parked.z) < 0.02)
+assert.ok(
+  Math.abs(sim.wheels.reduce((sum, w) => sum + w.load, 0) - 14764) < 200,
+)
+run(2, 'W', contact)
+assert.ok(sim.rpm > 3500 && sim.rpm <= 7000)
+assert.ok(sim.wheels[2].load > sim.wheels[0].load + 500)
+run(0.5, '', contact)
+assert.ok(sim.wheels.slice(2).every((w) => w.drive < 0))
+run(0.4, 'S', contact)
+assert.ok(sim.wheels[0].load > sim.wheels[2].load + 1000)
+assert.ok(sim.wheels.some((w) => w.abs))
+assert.ok(sim.wheels.every((w) => w.omega > 0 && w.ratio < 0))
+
+reset()
+run(1, '')
+run(3, 'WS', contact)
+assert.ok(Math.abs(velocity()) < 0.5)
+assert.ok(sim.wheels.slice(2).every((w) => w.spinning && w.omega > 40))
+assert.ok(sim.wheels.slice(0, 2).every((w) => w.omega < 2))
+reset({ x: -14.26, y: 14, z: 27.38, yaw: axis })
+run(0.3, 'W')
+assert.ok(
+  sim.wheels.every(
+    (w) => !w.contact && w.load === 0 && w.fx === 0 && w.fy === 0,
+  ),
+)
+assert.ok(sim.wheels[0].omega === 0 && sim.wheels[2].omega > 10)
+reset()
+assert.equal(sim.rpm, 900)
+assert.ok(
+  sim.wheels.every((w) => w.omega === 0 && w.ratio === 0 && !w.spinning),
+)
 console.log('Passed')

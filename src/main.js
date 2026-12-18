@@ -1,18 +1,16 @@
-import { version } from '../package.json'
 import { mountTuning } from './tuning.js'
 import R from '@dimforge/rapier3d-compat'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { createDrive, dt } from './drive.js'
 import { createView } from './view.js'
 
-document.title += ' · v' + version
 const button = document.querySelector('#restart')
 const message = document.querySelector('output')
 async function start() {
   const loader = new GLTFLoader()
   const [map, collision, bmw, roadside] = await Promise.all(
     ['Vaidotai', 'Collision', 'E46-Cyber-v3', 'Roadside']
-      .map((name) => loader.loadAsync('./' + name + '.glb?v=' + version))
+      .map((name) => loader.loadAsync('./' + name + '.glb'))
       .concat(R.init()),
   )
   collision.scene.add(roadside.scene)
@@ -90,6 +88,15 @@ async function start() {
       steer: sim.steer,
       spin: sim.spin,
       gear: sim.gear,
+      rpm: sim.rpm,
+      tires: sim.wheels.map(({ load, omega, ratio, angle, abs, spinning }) => ({
+        load,
+        omega,
+        ratio,
+        angle,
+        abs,
+        spinning,
+      })),
       slip: [...sim.slip],
       camera: view.camera.position.toArray(),
       effects: view.tyres.stats(),

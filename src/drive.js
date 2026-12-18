@@ -1,11 +1,47 @@
+import { createPowertrain } from './powertrain.js'
+import { radius, solveTire } from './contactPatch.js'
 import { defaultTune } from './tuning.js'
 import R from '@dimforge/rapier3d-compat'
 import { Vector3, Quaternion } from 'three'
 
 export const dt = 1 / 120
 export const ride = 0.52,
-  radius = 0.32,
   mount = 0.024
+export { radius }
+const clamp = (x) => Math.max(0, Math.min(1, x))
+const travel = 0.37
+const halfTrack = 0.737
+const wheelbase = 2.725
+
+function wheel(i) {
+  const front = i < 2
+  return {
+    front,
+    mount: new Vector3(
+      i % 2 ? halfTrack : -halfTrack,
+      mount,
+      ((front ? -1 : 1) * wheelbase) / 2,
+    ),
+    point: new Vector3(),
+    normal: new Vector3(),
+    across: new Vector3(),
+    along: new Vector3(),
+    length: travel,
+    contact: false,
+    load: 0,
+    steer: 0,
+    omega: 0,
+    rolling: 0,
+    cross: 0,
+    drive: 0,
+    brake: 0,
+    ratio: 0,
+    angle: 0,
+    spinning: false,
+    overload: 0,
+    sideGrip: 0,
+  }
+}
 const up = new Vector3(0, 1, 0)
 const forward = new Vector3()
 const q = new Quaternion()
@@ -71,244 +107,387 @@ export function createDrive(map) {
     R.ColliderDesc.ball(0.17).setTranslation(0, -0.11, -1.23).setMass(135),
     body,
   )
-  const car = world.createVehicleController(body)
-  car.indexUpAxis = 1
-  car.setIndexForwardAxis = 2
-  for (let i = 0; i < 4; i++) {
-    car.addWheel(
-      { x: i % 2 ? 0.737 : -0.737, y: mount, z: i < 2 ? -1.3625 : 1.3625 },
-      { x: 0, y: -1, z: 0 },
-      { x: 1, y: 0, z: 0 },
-      0.3,
-      radius,
-    )
-    car.setWheelMaxSuspensionTravel(i, 0.14)
-    car.setWheelSuspensionStiffness(i, 32)
-    car.setWheelSuspensionCompression(i, 3.8)
-    car.setWheelSuspensionRelaxation(i, 5.1)
-    car.setWheelMaxSuspensionForce(i, 15700)
-    // Rapier handles the suspension and longitudinal impulses. The tyre model
-    // below owns lateral impulse so both forces share one grip budget.
-    car.setWheelSideFrictionStiffness(i, 0)
-    car.setWheelFrictionSlip(i, 2)
-  }
   const slip = new Float32Array(4),
-    loose = [false, false, false, false]
-  const rotation = new Float64Array(4),
-    extra = new Float32Array(4)
-  const loads = new Float32Array(4)
+    rotation = new Float64Array(4),
+    loose = Array(4).fill(false)
   const right = new Vector3(),
-    velocityLocal = new Vector3(),
-    side = new Vector3()
-  const lateral = new Vector3(),
-    normal = new Vector3(),
-    longitudinal = new Vector3()
+    localUp = new Vector3(),
+    speedAt = new Vector3()
+  const ray = new R.Ray(new Vector3(), new Vector3())
   const surface = (c) => roads.has(c.handle)
-  let wheelspin, steer, throttle, reverseDelay, gear, shift, braking
-  const shifts = [0, 14.4, 27.5, 40, 52, 68]
-  const pull = [0, 7920, 5280, 3350, 2410, 1840]
-  const saturate = (x) => Math.max(0, Math.min(1, x))
+  const impulse = new Vector3()
+  let tcCut, closing, handTime, pullSpeed, slideRate
+  let wheels, engine, steer, throttle, brake, reverseDelay, braking, reverse
+  let intent, control, previousSlide, traction, reach, counter
+  const car = {
+    wheelIsInContact: (i) => wheels[i].contact,
+    wheelSuspensionLength: (i) => wheels[i].length,
+    wheelSteering: (i) => wheels[i].steer,
+    wheelEngineForce: (i) => wheels[i].drive / radius,
+    wheelBrake: (i) => (wheels[i].brake * dt) / radius,
+    wheelContactPoint: (i, out) => out.copy(wheels[i].point),
+    wheelContactNormal: (i, out) => out.copy(wheels[i].normal),
+  }
   function reset(p = spawn) {
     body.setTranslation({ x: p.x, y: p.y + ride + 0.025, z: p.z }, true)
     body.setRotation(q.setFromAxisAngle(up, p.yaw), true)
     body.setLinvel({ x: 0, y: 0, z: 0 }, true)
     body.setAngvel({ x: 0, y: 0, z: 0 }, true)
-    wheelspin = steer = throttle = reverseDelay = shift = 0
-    reversingTo = 0
-    gear = 1
-    braking = false
+    wheels = [0, 1, 2, 3].map(wheel)
+    engine = createPowertrain(tune)
+    steerLimit = steer = throttle = brake = reverseDelay = reversingTo = 0
+    intent = control = previousSlide = counter = 0
+    tcCut = closing = handTime = pullSpeed = slideRate = 0
+    traction = 1
+    reach = 0.7
+    reverse = braking = false
     rotation.fill(0)
-    extra.fill(0)
     slip.fill(0)
     loose.fill(false)
-    loads.fill(3690)
-    for (let i = 0; i < 4; i++) {
-      car.setWheelSteering(i, 0)
-      car.setWheelEngineForce(i, 0)
-      car.setWheelBrake(i, 0)
-    }
   }
+
   function velocity() {
     forward.set(0, 0, -1).applyQuaternion(q.copy(body.rotation()))
     return forward.dot(body.linvel())
   }
-  const grip = (i) =>
-    ((loose[i] ? 0.51 : 1.04) * (i < 2 ? tune.frontGrip : tune.rearGrip)) / 100
-  function step(keys) {
-    const v = velocity(),
-      speed = Math.abs(v)
-    right.set(1, 0, 0).applyQuaternion(q)
-    const slide = right.dot(body.linvel())
-    const turn = Number(keys.has('KeyA')) - Number(keys.has('KeyD'))
-    const gas = keys.has('KeyW'),
-      back = keys.has('KeyS')
-    const handbrake = keys.has('Space')
-    reverseDelay =
-      !handbrake && back && !gas && v < 0.35 ? reverseDelay + dt : 0
-    braking =
-      (back && (gas || reverseDelay < 0.32)) ||
-      (gas && v < -0.3 && throttle <= 0)
-    const demand = braking ? 0 : gas ? 1 : back ? -1 : 0
-    throttle = braking ? 0 : approach(throttle, demand, dt * (demand ? 4 : 6))
-    shift = Math.max(0, shift - dt)
-    if (shift === 0) {
-      if (speed > shifts[gear] && gear < 5) {
-        gear++
-        shift = 0.22
-      } else if (gear > 1 && speed < shifts[gear - 1] * 0.77) {
-        gear--
-        shift = 0.12
+
+  function contacts(position) {
+    localUp.copy(up).applyQuaternion(q)
+    ray.dir.copy(localUp).negate()
+    const tangent = Math.tan(steer)
+    for (const [i, w] of wheels.entries()) {
+      w.steer = w.front
+        ? Math.atan(
+            tangent /
+              (1 + ((tune.ackermann / 100) * w.mount.x * tangent) / wheelbase),
+          )
+        : 0
+      ray.origin.copy(w.mount).applyQuaternion(q).add(position)
+      if (w.steer) {
+        speedAt.copy(body.velocityAtPoint(ray.origin))
+        const fwd = speedAt.dot(forward),
+          side = speedAt.dot(right)
+        const travelAngle = Math.atan2(-side * Math.sign(fwd), Math.abs(fwd))
+        const strength =
+          (tune.fade / 100) *
+          Math.max(1 - intent, counter) *
+          clamp((Math.hypot(fwd, side) - 1) / 2) *
+          clamp((90 - Math.abs(travelAngle) / rad) / 15)
+        const allowed = Math.max(
+          0,
+          Math.sign(w.steer) * travelAngle + (tune.peakAngle - closing) * rad,
+        )
+        w.steer +=
+          strength *
+          (Math.sign(w.steer) * Math.min(allowed, Math.abs(w.steer)) - w.steer)
+        // Countersteer follows the front contact's direction while leaving slip for cornering.
+        const catchStrength =
+          counter *
+          (tune.driftAssist / 100) *
+          clamp(throttle * 2) *
+          clamp((previousSlide - 5) / 8) *
+          clamp((fwd - 3) / 3) *
+          intent
+        if (tune.driftAngle > 0 && catchStrength && travelAngle * w.steer > 0) {
+          const correction =
+            (previousSlide - tune.driftAngle) * 0.4 + slideRate * 0.22
+          const target = Math.max(
+            0,
+            Math.abs(travelAngle) + (correction - 4) * rad,
+          )
+          w.steer +=
+            catchStrength *
+            (Math.sign(w.steer) * Math.min(target, Math.abs(w.steer)) - w.steer)
+        }
       }
+      const hit = world.castRayAndGetNormal(
+        ray,
+        travel + radius,
+        false,
+        R.QueryFilterFlags.ONLY_FIXED,
+        undefined,
+        undefined,
+        body,
+        surface,
+      )
+      w.contact = !!hit && localUp.dot(hit.normal) > 0.25
+      loose[i] = w.loose = w.contact && soft.has(hit.collider.handle)
+      w.mu =
+        ((w.loose ? 0.51 : 1.04) * (w.front ? tune.frontGrip : tune.rearGrip)) /
+        100
+      if (!w.contact) {
+        w.length = travel
+        w.load = w.rolling = w.cross = 0
+        continue
+      }
+      w.length = hit.timeOfImpact - radius
+      w.point.copy(ray.origin).addScaledVector(ray.dir, hit.timeOfImpact)
+      w.normal.copy(hit.normal)
+      speedAt.copy(body.velocityAtPoint(w.point))
+      w.along
+        .copy(forward)
+        .multiplyScalar(Math.cos(w.steer))
+        .addScaledVector(right, -Math.sin(w.steer))
+        .projectOnPlane(w.normal)
+        .normalize()
+      w.across.crossVectors(w.along, w.normal)
+      w.rolling = speedAt.dot(w.along)
+      w.cross = speedAt.dot(w.across)
+      const alignment = localUp.dot(w.normal)
+      const compressionSpeed = -speedAt.dot(w.normal) / alignment
+      const damping = compressionSpeed > 0 ? tune.bump : tune.rebound
+      w.load = Math.max(
+        0,
+        (travel - w.length) *
+          (w.front ? tune.frontSpring : tune.rearSpring) *
+          1000 +
+          compressionSpeed * damping,
+      )
     }
-    const groundSpeed = Math.hypot(v, slide)
-    // Speed taper applies to normal driving. Space or lateral slip opens
-    // extra steering travel without ever choosing a direction for the driver.
-    const taper = 1 / (1 + (Math.max(0, groundSpeed - 4) / 5.5) ** 2)
-    const normalLock = tune.lock * rad
-    const roadLimit =
-      normalLock - ((normalLock - 0.014) * (1 - taper) * tune.fade) / 100
-    const slipAngle = Math.atan2(Math.abs(slide), Math.max(speed, 3))
-    const slidingAmount = handbrake ? 1 : saturate((slipAngle / rad - 5) / 12)
-    steerLimit =
-      roadLimit + Math.max(0, tune.slideLock * rad - roadLimit) * slidingAmount
-    // Carry a direction change through centre, even before the chassis rotates.
+    for (const i of [0, 2]) {
+      const left = wheels[i],
+        rightWheel = wheels[i + 1]
+      const bar =
+        (rightWheel.length - left.length) *
+        (i === 0 ? tune.frontBar : tune.rearBar) *
+        1000
+      if (left.contact)
+        left.load = Math.min(15700, Math.max(0, left.load + bar))
+      if (rightWheel.contact)
+        rightWheel.load = Math.min(15700, Math.max(0, rightWheel.load - bar))
+    }
+  }
+
+  function steering(turn, speed, v, slide, yaw, handbrake, burnout) {
+    const assist = tune.driftAssist / 100
+    const rear = slide + (yaw * wheelbase) / 2
+    const rearAngle = Math.atan2(Math.abs(rear), Math.max(1, Math.abs(v))) / rad
+    const angle = Math.atan2(Math.abs(slide), Math.max(1, Math.abs(v))) / rad
+    const rate = (angle - previousSlide) / dt
+    previousSlide = angle
+    slideRate = rate
+    const correcting = turn * rear * Math.sign(v) < 0
+    const powerSlide =
+      turn &&
+      !correcting &&
+      v > 9 &&
+      throttle > 0.9 &&
+      Math.abs(steer) > 0.21 &&
+      rearAngle > 4
+    if (handbrake || burnout || powerSlide)
+      intent = approach(intent, 1, 3.3 * dt)
+    else if (speed < 1 || rearAngle < 8) intent = approach(intent, 0, dt)
+    counter = approach(counter, correcting ? 1 : 0, dt * 8)
+    if (braking || throttle < 0.15 || (!correcting && turn && rate > 0))
+      control = approach(control, 0, 4 * dt)
+    else if (speed > 1 && rearAngle > 20 - 12 * intent * assist)
+      control = approach(control, 1, dt * (intent > 0.5 ? 3.3 : 1))
+
+    const lock = tune.lock * rad
+    const minRadius = wheelbase / Math.tan(lock)
+    const grip = (1.04 * 9.81 * minRadius) / Math.max(1, speed * speed)
+    const room = 1.2 - 0.5 * clamp((rearAngle - 4) / 4.8)
+    reach = approach(
+      reach,
+      turn && reach * grip < 1 ? room : 0.7,
+      dt * (turn ? 1.5 : 0.5),
+    )
+    const limit = reach * grip
+    const lead = v > 3 ? 1.2 * (limit - (turn * yaw * minRadius) / v) : 0
+    const assisted = clamp(limit + Math.max(0, lead) * (1 - intent))
+    const road = lock * (1 - (tune.fade / 100) * (1 - assisted))
+    const open = handbrake ? 1 : Math.max(intent, clamp((angle - 5) / 12))
+    steerLimit = road + Math.max(0, tune.slideLock * rad - road) * open
     if (turn !== reversingTo) reversingTo = turn * steer < 0 ? turn : 0
-    const countering =
-      reversingTo !== 0 || (turn * slide < 0 && slipAngle > 5 * rad)
-    const rate = !turn
+    const fast = reversingTo || (correcting && rearAngle > 5)
+    const speedDeg = !turn
       ? tune.returnRate
-      : countering
+      : fast
         ? tune.switchRate
         : tune.rate
-    steer = approach(steer, turn * steerLimit, dt * rate * rad)
+    steer = approach(steer, turn * steerLimit, dt * speedDeg * rad)
     if (Math.abs(steer - turn * steerLimit) < 1e-6) reversingTo = 0
-    // A tight first-gear launch sustains wheelspin until the driver lifts or unwinds.
+    closing = counter * 0.1 * Math.max(0, -rate)
+    if (!tune.driftAngle || !assist) return 1
+    closing +=
+      counter *
+      control *
+      assist *
+      clamp((throttle - 0.15) / 0.15) *
+      clamp(rearAngle / tune.peakAngle) *
+      1.5 *
+      Math.max(0, tune.driftAngle - angle - 0.1 * Math.max(0, rate))
+    const ahead = angle + 0.15 * Math.max(0, rate)
+    return (
+      1 -
+      counter *
+        assist *
+        (0.8 - 0.15 * control) *
+        clamp((ahead - tune.driftAngle - 5 - 5 * control) / (15 + 5 * control))
+    )
+  }
+
+  function step(keys) {
+    const v = velocity()
+    right.set(1, 0, 0).applyQuaternion(q)
+    const slide = right.dot(body.linvel()),
+      speed = Math.hypot(v, slide)
+    const turn = Number(keys.has('KeyA')) - Number(keys.has('KeyD'))
+    const gas = keys.has('KeyW'),
+      back = keys.has('KeyS'),
+      handbrake = keys.has('Space') && tune.handTorque > 0
     const burnout =
       gas &&
       !handbrake &&
-      !back &&
-      gear === 1 &&
-      turn !== 0 &&
-      ((Math.abs(steer) > 0.46 && groundSpeed < 6) ||
-        (wheelspin > 0.5 && groundSpeed < 11))
-    wheelspin = approach(wheelspin, burnout ? 1 : 0, dt * (burnout ? 4 : 3))
-    const force =
-      throttle *
-      (throttle < 0
-        ? Math.max(0, 4050 * (1 - speed / 12))
-        : (tune.power / 100) * pull[gear] * (shift > 0 ? 0.14 : 1))
-    const diff = loads[2] + loads[3]
-    const hold = !demand && speed < 0.4
-    for (let i = 0; i < 4; i++) {
-      const front = i < 2
-      loose[i] = soft.has(car.wheelGroundObject(i)?.handle)
-      const ratio = ((i === 0 ? 1 : -1) * 0.737) / 2.725
-      car.setWheelSteering(
-        i,
-        front ? Math.atan(Math.tan(steer) / (1 - ratio * Math.tan(steer))) : 0,
-      )
-      const capacity = loads[i] * grip(i)
-      const locked = !front && handbrake
-      const drive =
-        front || locked
-          ? 0
-          : force *
-            (0.225 + (0.55 * loads[i]) / Math.max(1, diff)) *
-            (1 + 0.6 * wheelspin)
-      const thrust =
-        Math.sign(drive) *
-        Math.min(capacity * (0.975 - 0.535 * wheelspin), Math.abs(drive))
-      car.setWheelEngineForce(i, thrust)
-      car.setWheelBrake(
-        i,
-        locked
-          ? capacity * dt
-          : braking
-            ? Math.min(front ? 4300 : 2550, capacity * 0.94) * dt
-            : hold
-              ? 28
-              : 0,
-      )
-    }
-    car.updateVehicle(dt, R.QueryFilterFlags.ONLY_FIXED, undefined, surface)
-    for (let i = 0; i < 4; i++) {
-      const front = i < 2
-      const locked = !front && handbrake
-      if (locked) extra[i] = 0
-      if (!car.wheelIsInContact(i)) {
-        slip[i] = 0
-        loads[i] = 0
-        if (!locked) rotation[i] -= (dt * (v + extra[i])) / radius
-        continue
-      }
-      const p = car.wheelContactPoint(i)
-      normal.copy(car.wheelContactNormal(i))
-      const a = car.wheelSteering(i)
-      side
-        .copy(right)
-        .multiplyScalar(Math.cos(a))
-        .addScaledVector(forward, Math.sin(a))
-        .projectOnPlane(normal)
-        .normalize()
-      longitudinal.crossVectors(normal, side)
-      velocityLocal.copy(body.velocityAtPoint(p))
-      const cross = velocityLocal.dot(side),
-        rolling = velocityLocal.dot(longitudinal)
-      const load = Math.max(0, car.wheelSuspensionForce(i))
-      loads[i] += (load - loads[i]) * 0.27
-      const capacity = Math.max(1, load * grip(i))
-      const fraction = Math.min(
-        0.99,
-        Math.abs(car.wheelForwardImpulse(i)) / (dt * capacity),
-      )
-      const angle = Math.atan2(cross, Math.max(3, Math.abs(rolling)))
-      const tireGrip =
-        Math.sqrt(1 - fraction * fraction) *
-        (front
-          ? 1
-          : 1 - (0.28 + 0.27 * saturate(1 - Math.abs(slide) / 2)) * wheelspin)
-      const saturation = Math.tanh(angle * (front ? 10 : 11.5))
-      const sliding = saturate((Math.abs(angle) - 0.11) / 0.34)
-      const slideGrip = 1 + (tune.sidewaysGrip / 100 - 1) * sliding
-      const forceY =
-        -capacity * tireGrip * saturation * (1 - 0.18 * sliding) * slideGrip
-      body.applyImpulseAtPoint(
-        lateral.copy(side).multiplyScalar(forceY * dt),
-        p,
-        true,
-      )
-      if (locked) {
-        // The entire contact speed becomes scrub when the wheel stops turning.
-        slip[i] = saturate((Math.hypot(rolling, cross) - 2.7) / 6.7)
-        continue
-      }
-      const spinning = front
-        ? 0
-        : saturate(
-            ((Math.abs(force) * (1 + wheelspin * 0.6)) /
-              Math.max(1, diff * grip(i)) -
-              0.97 +
-              sliding * 0.7) *
-              2.5,
-          ) * Math.abs(throttle)
-      extra[i] = approach(
-        extra[i],
-        Math.sign(throttle) * spinning * 13,
-        dt * 42,
-      )
-      rotation[i] -= ((rolling + extra[i]) * dt) / radius
-      const scrub = Math.hypot(extra[i], cross)
-      slip[i] = saturate((scrub - 2.7) / 6.7)
-    }
-    const drag = 180 + 0.404 * speed * speed + (demand ? 0 : 310)
-    if (speed > 0.12)
-      body.applyImpulse(forward.multiplyScalar(-Math.sign(v) * drag * dt), true)
+      !reverse &&
+      ((back && speed < 4) ||
+        (turn &&
+          (speed < 6 || (intent > 0.5 && speed < 11)) &&
+          Math.abs(steer) > 0.43))
+    reverseDelay =
+      back && !gas && !handbrake && v < 0.35 ? reverseDelay + dt : 0
+    if (reverseDelay >= 0.32) reverse = true
+    if (gas && v >= -0.3) reverse = false
+    braking = (back && (!reverse || gas)) || (gas && reverse)
+    const accelerating = burnout || (!braking && (gas || back))
+    throttle = approach(
+      throttle,
+      accelerating ? 1 : 0,
+      dt * (braking ? 15 : accelerating ? tune.throttleRate : tune.liftRate),
+    )
+    brake = approach(brake, braking ? 1 : 0, dt * tune.brakeRate)
+    const driftDrive = steering(
+      turn,
+      speed,
+      v,
+      slide,
+      body.angvel().y,
+      handbrake,
+      burnout,
+    )
+    contacts(body.translation())
+    if (!handTime) pullSpeed = speed
+    handTime = handbrake ? handTime + dt : 0
+    const release =
+      (tune.handAssist / 100) *
+      clamp((pullSpeed * 3.6 - 50) / 30) *
+      clamp((1.5 - handTime) / 0.7) *
+      clamp((previousSlide + 0.2 * Math.max(0, slideRate) - 20) / 10)
+    const hand = handbrake ? 1 - release : 0
+    engine.step(dt, throttle, reverse, hand > 0, v, wheels)
+    const hold = !gas && !back && speed < 0.4
+    distributeTorque(v, driftDrive, hand, burnout, hold)
+    applyForces(hold)
     world.step()
     if (body.translation().y < -20) reset()
+  }
+
+  function distributeTorque(v, driftDrive, hand, burnout, hold) {
+    const left = wheels[2],
+      rearRight = wheels[3]
+    const direction = Math.sign(left.drive + rearRight.drive)
+    const spin = Math.max(left.ratio * direction, rearRight.ratio * direction)
+    const overload = Math.max(left.overload, rearRight.overload)
+    const tc = (tune.traction / 100) * (1 - intent)
+    const cut = Math.max(
+      clamp((spin - tune.peakSlip * 0.008) / (tune.peakSlip * 0.024)),
+      clamp((overload - 1.1) / 0.5),
+    )
+    const target = 1 - cut * tc - (1 - driftDrive) * intent
+    traction = approach(traction, target, dt * (target < traction ? 8 : 3))
+    const drivePeak =
+      2 * radius * Math.max(left.load * left.mu, rearRight.load * rearRight.mu)
+    const peakScale = Math.min(
+      1,
+      drivePeak / Math.max(1, Math.abs(left.drive + rearRight.drive)),
+    )
+    const driving = direction * v >= 0 && throttle > 0
+    const scale = traction * (1 - tc * (1 - peakScale))
+    tcCut = driving && drivePeak > 0 ? 1 - scale : 0
+    const frontBrake = (tune.brakeForce * tune.bias) / 100
+    for (const w of wheels) {
+      w.locked = !w.front && hand * tune.handTorque > radius * w.mu * w.load
+      w.driftIntent = intent
+      w.driftGrip = w.front ? 0 : (control * tune.driftAssist) / 100
+      w.brake = Math.max(
+        w.front ? 0 : hand * tune.handTorque,
+        hold
+          ? 1100
+          : brake *
+              (w.front
+                ? frontBrake
+                : burnout
+                  ? 0
+                  : tune.brakeForce - frontBrake),
+      )
+      if (!w.front && driving && drivePeak > 0) {
+        w.drive *= scale
+        const other = w === left ? rearRight : left
+        const excess = direction * (w.omega - other.omega)
+        w.brake += tc * clamp((excess - 6) / 20) * tune.tractionBrake
+      }
+    }
+  }
+
+  function applyForces(hold) {
+    for (const [i, w] of wheels.entries()) {
+      solveTire(w, dt, tune)
+      if (hold && w.load > 0) {
+        const staticX = w.load * (w.along.y - (0.5 * w.rolling) / (9.81 * dt))
+        const staticY = w.load * (w.across.y - (0.5 * w.cross) / (9.81 * dt))
+        const scale = Math.min(
+          1,
+          (w.load * w.mu) / Math.max(1, Math.hypot(staticX, staticY)),
+        )
+        w.fx = staticX * scale
+        w.fy = staticY * scale
+        w.omega = 0
+        w.spinning = false
+      }
+      rotation[i] -= w.omega * dt
+      slip[i] = w.load
+        ? clamp(
+            (Math.hypot(
+              w.spinning || w.locked ? w.omega * radius - w.rolling : 0,
+              w.cross,
+            ) -
+              2.7) /
+              5.8,
+          )
+        : 0
+      if (!w.contact) continue
+      impulse
+        .copy(w.normal)
+        .multiplyScalar(w.load)
+        .addScaledVector(w.along, w.fx)
+        .addScaledVector(w.across, w.fy)
+      // Effective roll centre above the road for the E46 suspension.
+      const forcePoint = speedAt
+        .copy(w.point)
+        .addScaledVector(localUp, tune.rollCenter / 100)
+      body.applyImpulseAtPoint(impulse.multiplyScalar(dt), forcePoint, true)
+    }
+    impulse.copy(body.linvel())
+    body.applyImpulse(
+      impulse.multiplyScalar(-0.6125 * tune.dragArea * impulse.length() * dt),
+      true,
+    )
   }
   reset()
   return {
     tune,
+    get slideAngle() {
+      return previousSlide
+    },
+    get tcCut() {
+      return tcCut
+    },
+    get throttle() {
+      return throttle
+    },
+    get brake() {
+      return brake
+    },
     get steerLimit() {
       return steerLimit
     },
@@ -321,8 +500,14 @@ export function createDrive(map) {
     rotation,
     slip,
     loose,
+    get wheels() {
+      return wheels
+    },
+    get rpm() {
+      return engine.rpm
+    },
     get gear() {
-      return gear
+      return engine.gear
     },
     get braking() {
       return braking

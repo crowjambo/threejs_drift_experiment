@@ -72,19 +72,67 @@ try {
   assert.equal(await sidewaysGrip.inputValue(), '100')
   await sidewaysGrip.press('ArrowRight')
   assert.equal(await sidewaysGrip.getAttribute('aria-valuetext'), '105%')
-  await page.locator('#slideLock').focus()
-  await page.keyboard.press('ArrowRight')
-  assert.equal(await page.inputValue('#slideLock'), '33')
+  assert.equal(await page.inputValue('#slideLock'), '45')
+  assert.equal(await page.inputValue('#diffLock'), '100')
+  for (const id of ['driftAssist', 'traction', 'handAssist']) {
+    assert.equal(await page.inputValue('#' + id), '0')
+  }
+  const target = page.locator('#driftAngle')
+  assert.equal(await target.inputValue(), '0')
+  assert.equal(await target.getAttribute('aria-valuetext'), 'Off')
+  await target.press('End')
+  assert.equal(await target.inputValue(), '55')
+  assert.equal(await target.getAttribute('aria-valuetext'), '55°')
+  await page.locator('#slideLock').press('ArrowLeft')
+  assert.equal(await page.inputValue('#slideLock'), '44')
+  const tab = (name) => page.getByRole('button', { name, exact: true }).click()
+  assert.equal(await page.locator('#tuning input').count(), 56)
+  await tab('Engine')
+  await page.locator('#torque').press('ArrowRight')
+  assert.equal(await page.inputValue('#torque'), '345')
+  await tab('Wheels')
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('#wheels td:last-child').length === 4 &&
+      [...document.querySelectorAll('#wheels td:last-child')].every(
+        (cell) => cell.textContent === 'Rolling',
+      ),
+  )
+  await capture('wheels')
   await button.click()
-  assert.equal(await page.inputValue('#slideLock'), '33')
+  assert.equal(await page.inputValue('#slideLock'), '44')
   await page.reload()
   await button.waitFor()
   await page.keyboard.press('t')
-  assert.equal(await page.inputValue('#slideLock'), '33')
+  assert.equal(await page.inputValue('#slideLock'), '44')
   assert.equal(await sidewaysGrip.inputValue(), '105')
+  assert.equal(await target.inputValue(), '55')
+  await tab('Engine')
+  assert.equal(await page.inputValue('#torque'), '345')
+  await tab('Reset group')
+  assert.equal(await page.inputValue('#torque'), '340')
+  assert.equal(await page.inputValue('#slideLock'), '44')
+  for (const name of [
+    'Gearing',
+    'Steering',
+    'Tyres',
+    'Brakes',
+    'Suspension',
+    'Drift',
+  ]) {
+    await tab(name)
+    assert.ok(
+      await page
+        .locator('#tune-' + name + ' input')
+        .first()
+        .isVisible(),
+    )
+  }
   await page.getByText('Restore defaults').click()
   assert.equal(await sidewaysGrip.inputValue(), '100')
-  assert.equal(await page.inputValue('#slideLock'), '32')
+  assert.equal(await page.inputValue('#slideLock'), '45')
+  assert.equal(await target.inputValue(), '0')
+  assert.equal(await target.getAttribute('aria-valuetext'), 'Off')
   assert.equal(await page.inputValue('#fade'), '45')
   await capture('tuning')
   await page.keyboard.press('Escape')

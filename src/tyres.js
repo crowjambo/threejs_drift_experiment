@@ -22,18 +22,29 @@ function texture(smoke) {
   for (let i = 0; i < size * size; i++) {
     const u = ((i % size) + 0.5) / size,
       v = (Math.floor(i / size) + 0.5) / size
+    const x = smoke ? 0.64 * u : u
+    const y = smoke ? 0.64 * v : v
     const f =
-      0.5 * noise(7 * u, 7 * v) +
-      0.28 * noise(15 * u, 15 * v) +
-      0.15 * noise(31 * u, 31 * v) +
-      0.07 * noise(69 * u, 69 * v)
-    const edge = 1 - smoothstep(Math.hypot(u - 0.5, v - 0.5), 0.05, 0.5)
-    const tread =
-      (1 - smoothstep(Math.abs(u - 0.5), 0.34, 0.5)) *
-      (0.74 + 0.26 * noise(48 * u, 0))
-    pixels[i * 4 + 3] =
-      255 *
-      (smoke ? edge * smoothstep(f, 0.19, 0.78) : tread * (0.66 + 0.34 * f))
+      0.5 * noise(7 * x, 7 * y) +
+      0.28 * noise(15 * x, 15 * y) +
+      0.15 * noise(31 * x, 31 * y) +
+      0.07 * noise(69 * x, 69 * y)
+    if (smoke) {
+      const radius = Math.hypot(u - 0.5, v - 0.5)
+      const contour = 0.36 - radius + 0.33 * (f - 0.5)
+      const shade = f + 0.45 * contour
+      const tone = shade > 0.62 ? 222 : shade > 0.47 ? 145 : 85
+      pixels.fill(tone, i * 4, i * 4 + 3)
+      pixels[i * 4 + 3] =
+        255 *
+        smoothstep(contour, -0.015, 0.005) *
+        (1 - smoothstep(radius, 0.46, 0.5))
+    } else {
+      const tread =
+        (1 - smoothstep(Math.abs(u - 0.5), 0.34, 0.5)) *
+        (0.74 + 0.26 * noise(48 * u, 0))
+      pixels[i * 4 + 3] = 255 * tread * (0.66 + 0.34 * f)
+    }
   }
   const map = new T.DataTexture(pixels, size, size)
   map.generateMipmaps = true
@@ -193,7 +204,7 @@ export function createTyres(scene, sim) {
     p.life = 1.05 + random() * 0.83
     p.phase = random() * Math.PI * 2
     p.turn = (random() - 0.5) * 2
-    p.opacity = intensity * (0.28 + random() * 0.32)
+    p.opacity = intensity * (0.65 + random() * 0.32)
     p.size = 0.82 + random() * 0.51
   }
   function step(dt) {
@@ -245,7 +256,7 @@ export function createTyres(scene, sim) {
         p.opacity *
         smoothstep(t, 0, 0.07) *
         (1 - smoothstep(t, 0.12, 1)) *
-        smoothstep(p.point.distanceToSquared(camera.position), 0.4, 6)
+        smoothstep(p.point.distanceToSquared(camera.position), 4, 26)
       for (let j = 0; j < 4; j++) {
         const u = j === 0 || j === 3 ? -1 : 1,
           v = j < 2 ? -1 : 1
@@ -254,7 +265,7 @@ export function createTyres(scene, sim) {
         point.copy(p.point).addScaledVector(right, x).addScaledVector(up, y)
         mist.position.setXYZ(4 * n + j, point.x, point.y, point.z)
         mist.height.setX(4 * n + j, p.plane.distanceToPoint(point))
-        mist.color.setXYZW(4 * n + j, 1, 1, 1.04, opacity)
+        mist.color.setXYZW(4 * n + j, 0.63, 0.78, 1.18, opacity)
       }
       n++
     }

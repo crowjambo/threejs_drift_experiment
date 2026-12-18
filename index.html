@@ -68,7 +68,7 @@
         backdrop-filter: blur(14px);
       }
       #tuning[open] {
-        width: min(286px, calc(100vw - 32px));
+        width: min(336px, calc(100vw - 32px));
         background: #0e171ff5;
       }
       summary {
@@ -98,22 +98,97 @@
         padding: 1px 5px;
         color: #c5d5de;
       }
+      #tuning small {
+        font-size: 10px;
+        letter-spacing: 1px;
+        color: #a6bbc9;
+      }
       #tuning article {
         max-height: calc(100dvh - 82px);
+        display: flex;
+        flex-direction: column;
+        padding: 0 14px 12px;
         overflow: auto;
-        padding: 0 16px 14px;
+      }
+      #tuning header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        color: #c5d5de;
+      }
+      #gear {
+        font-size: 16px;
+        border: 1px solid #70d9d478;
+        border-radius: 5px;
+        width: 30px;
+        text-align: center;
+        padding: 3px 0;
+        color: #89e1db;
       }
       #tuning strong {
-        display: block;
-        color: #89e1db;
-        font-size: 16px;
-        white-space: pre;
+        color: white;
+        font-size: 20px;
+        letter-spacing: -0.03em;
       }
-      #tuning p {
+      #tuning .rev {
+        height: 4px;
+        flex: none;
+        margin: 9px 0;
+        background: #ffffff20;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      #tuning .rev div {
+        height: 100%;
+        background: #76dbd1;
+        transform-origin: left;
+      }
+      #tuning .rev .limit {
+        background: #ffa661;
+      }
+      #tuning aside {
+        display: flex;
+        justify-content: space-between;
+        color: #b5c5ce;
         font-size: 12px;
-        line-height: 1.4;
-        margin: 5px 0 12px;
-        color: #c1ced7;
+        margin-bottom: 5px;
+      }
+      #tuning nav {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
+        margin: 9px 0 12px;
+      }
+      #tuning button {
+        color: #cedce4;
+        background: #ffffff08;
+        border: 1px solid #ffffff20;
+        border-radius: 6px;
+        cursor: pointer;
+        font: inherit;
+        padding: 8px 4px;
+      }
+      #tuning nav button {
+        font-size: 12px;
+        padding: 7px 1px;
+      }
+      #tuning button:hover,
+      summary:hover {
+        background: #ffffff16;
+      }
+      #tuning button[aria-pressed='true'] {
+        background: #91e4db;
+        color: #0f2528;
+        border-color: #91e4db;
+        font-weight: 650;
+      }
+      #tuning main {
+        overflow: auto;
+        min-height: 84px;
+        scrollbar-width: thin;
+        scrollbar-color: #496474 transparent;
+        overscroll-behavior: contain;
       }
       #tuning label {
         display: grid;
@@ -132,25 +207,43 @@
         height: 19px;
         cursor: ew-resize;
       }
-      #tuning label:nth-child(3),
-      #tuning label:nth-child(7) {
-        border-top: 1px solid #ffffff25;
+      #tuning footer {
+        display: flex;
+        gap: 8px;
+        border-top: 1px solid #ffffff24;
         padding-top: 10px;
-        margin-top: 3px;
       }
-      #tuning button {
-        color: #e4edf4;
-        background: #ffffff0b;
-        border: 1px solid #ffffff35;
-        padding: 8px;
+      #tuning footer button {
+        flex: 1;
+      }
+      #tuning table {
         width: 100%;
-        border-radius: 6px;
-        cursor: pointer;
-        font: inherit;
+        text-align: right;
+        font-size: 12px;
+        border-collapse: collapse;
       }
-      #tuning button:hover,
-      summary:hover {
-        background: #ffffff16;
+      #tuning th {
+        font-weight: 500;
+        color: #a6bbc9;
+      }
+      #tuning th:first-child {
+        text-align: left;
+      }
+      #tuning td,
+      #tuning th {
+        padding: 8px 2px;
+        border-top: 1px solid #ffffff1c;
+      }
+      #tuning p {
+        color: #b5c5ce;
+        line-height: 1.45;
+        font-size: 12px;
+        margin: 0 0 12px;
+      }
+      @media (max-width: 355px) {
+        #tuning nav {
+          grid-template-columns: repeat(2, 1fr);
+        }
       }
     </style>
   </head>
@@ -172,15 +265,49 @@
       >Restart
     </button>
     <details id="tuning" hidden>
-      <summary>Live tuning <kbd>T</kbd></summary>
+      <summary>
+        Live tuning <small>E46 &nbsp; / &nbsp; RWD</small><kbd>T</kbd>
+      </summary>
       <article>
-        <strong></strong>
-        <p>
-          Steering / available angle<br />Space or a slide unlocks extra angle.
-          Use A or D to countersteer.
-        </p>
-        <section></section>
-        <button type="button">Restore defaults</button>
+        <header>
+          <b id="gear"></b>
+          <div><strong id="speed"></strong> km/h</div>
+          <div><strong id="rpm"></strong> rpm</div>
+        </header>
+        <div class="rev"><div></div></div>
+        <aside>
+          <div>Steer <span id="steer"></span></div>
+          <div>Slide <span id="slide"></span></div>
+        </aside>
+        <aside>
+          <div>Gas <span id="gas"></span></div>
+          <div>Brake <span id="brake"></span></div>
+          <div>TC cut <span id="cut"></span></div>
+        </aside>
+        <nav aria-label="Tuning groups"></nav>
+        <main>
+          <section id="wheels" hidden>
+            <table aria-label="Wheel telemetry">
+              <thead>
+                <tr>
+                  <th>Wheel</th>
+                  <th>Load (N)</th>
+                  <th>Slip</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p>
+              Slip compares wheel speed to road speed. Positive slip means the
+              tyre is turning faster than the road.
+            </p>
+          </section>
+        </main>
+        <footer>
+          <button id="reset-group">Reset group</button
+          ><button id="defaults">Restore defaults</button>
+        </footer>
       </article>
     </details>
     <script type="module" src="./src/main.js"></script>
